@@ -3447,11 +3447,22 @@ static void llama_model_quantize_impl(const std::string & fname_inp, const std::
     // report missing imatrix coverage early
     if (values_data) {
         std::vector<std::string> no_imatrix;
+        const bool fixed_types = !params->only_copy && !params->dry_run && params->target_bpw == -1.0f && params->target_size == -1;
         for (size_t i = 0; i < tensors.size(); ++i) {
             const char * name = metadata[i].name.c_str();
             if (!metadata[i].allows_quantization || unused_kv_tensors.count(metadata[i].name)) { continue; }
+            const bool has_imatrix = values_data->count(metadata[i].remapped_imatrix_name) > 0;
+            if (!has_imatrix && fixed_types && metadata[i].requires_imatrix) {
+                LLAMA_LOG_ERROR("\n============================================================================\n"
+                                " ERROR: tensor requires an importance matrix but has no imatrix data!\n"
+                                "        - offending tensor: %s\n"
+                                "        - target type: %s\n"
+                                "============================================================================\n\n",
+                                name, ggml_type_name(metadata[i].target_type));
+                throw std::runtime_error(format("Missing importance matrix for tensor %s in a very low-bit quantization", name));
+            }
             if (tensor_name_match_token_embd(name) || tensor_name_match_output_weight(name)) { continue; }
-            if (!values_data->count(metadata[i].remapped_imatrix_name)) { no_imatrix.push_back(metadata[i].name); }
+            if (!has_imatrix) { no_imatrix.push_back(metadata[i].name); }
         }
 
         if (!no_imatrix.empty()) {
